@@ -140,9 +140,9 @@ function formatDate(date) {
 // ═══════════════════════════════════════════════════
 //  2. Three.js 3D 씬
 // ═══════════════════════════════════════════════════
-const SUN_3D   = 0.24;
-const EARTH_3D = 0.068;
-const MOON_3D  = 0.028;
+const SUN_3D   = 0.48;   // 기존 0.24 × 2
+const EARTH_3D = 0.24;   // 기존 태양 크기
+const MOON_3D  = 0.068;  // 기존 지구 크기
 const ORBIT_R  = 3.0;           // Earth orbit radius in 3D units
 const MOON_OR  = 0.82;          // Moon orbit radius in 3D units
 
@@ -150,7 +150,7 @@ let renderer3d, scene3d, camera3d;
 let earthMesh, moonMesh, sunMesh;
 let moonOrbitPivot;
 let shadowConeGroup;
-let camSpherical = { theta: 0.4, phi: 1.05, r: 6.5 };
+let camSpherical = { theta: 0.4, phi: 1.0, r: 8.5 };  // 커진 천체들이 한 에 담기도록 주시와 거리 조절
 let panOff = { x: 0 };
 let isDrag = false, isRightDrag = false, prevMouse = { x:0, y:0 };
 
@@ -170,17 +170,19 @@ function init3D(canvasId) {
   camera3d = new THREE.PerspectiveCamera(45, W/H, 0.01, 200);
   setCamPos();
 
-  // 조명
-  scene3d.add(new THREE.AmbientLight(0x112233, 0.5));
-  const ptLight = new THREE.PointLight(0xfff5e0, 3.5, 120);
+  // 조명 — 명암이 잘 보이도록 앰비언트를 낮추고 포인트 라이트 강화
+  scene3d.add(new THREE.AmbientLight(0x0a1428, 0.25));  // 매우 어두운 앰비언트 (명암 대비 강조)
+  const ptLight = new THREE.PointLight(0xfff5e0, 4.5, 150);  // 태양 광원 강화
   ptLight.castShadow = true;
+  ptLight.shadow.mapSize.width  = 2048;
+  ptLight.shadow.mapSize.height = 2048;
   scene3d.add(ptLight);
 
   // 별
   addStarfield3D();
 
   // 태양
-  const sunGeo = new THREE.SphereGeometry(SUN_3D, 32, 32);
+  const sunGeo = new THREE.SphereGeometry(SUN_3D, 48, 48);
   const sunMat = new THREE.MeshBasicMaterial({ color: 0xffd93d });
   sunMesh = new THREE.Mesh(sunGeo, sunMat);
   scene3d.add(sunMesh);
@@ -192,17 +194,30 @@ function init3D(canvasId) {
   // 지구 공전 궤도선
   scene3d.add(makeEllipseLine(ORBIT_R, ORBIT_R*(1-EARTH_ORBIT_E), 0, 0, 0x2244aa));
 
-  // 지구
-  const earthGeo = new THREE.SphereGeometry(EARTH_3D, 32, 32);
-  const earthMat = new THREE.MeshPhongMaterial({ color:0x2266cc, emissive:0x001122, shininess:25 });
+  // 지구 — 밝은 파란색, 명암 선명하게
+  const earthGeo = new THREE.SphereGeometry(EARTH_3D, 48, 48);
+  const earthMat = new THREE.MeshPhongMaterial({
+    color:     0x1e90ff,   // 도저블루 (밝은 파란색)
+    emissive:  0x000e2a,   // 어두운 면 베이스 (거의 흑청)
+    specular:  0x88ccff,   // 빛 반사 하이라이트
+    shininess: 60,         // 선명한 스펙큘러
+  });
   earthMesh = new THREE.Mesh(earthGeo, earthMat);
   earthMesh.castShadow = true; earthMesh.receiveShadow = true;
-  // 대기권 후광
+  // 대기권 후광 (더 선명하게)
   const atmoMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(EARTH_3D*1.18, 32, 32),
-    new THREE.MeshBasicMaterial({ color:0x4499ff, transparent:true, opacity:0.13, side:THREE.BackSide, depthWrite:false })
+    new THREE.SphereGeometry(EARTH_3D*1.15, 48, 48),
+    new THREE.MeshBasicMaterial({ color:0x55aaff, transparent:true, opacity:0.22, side:THREE.BackSide, depthWrite:false })
   );
   earthMesh.add(atmoMesh);
+  // 극지방 흰 캡 (시각적 표현)
+  const capMat = new THREE.MeshPhongMaterial({ color:0xeef6ff, emissive:0x112244, shininess:40, transparent:true, opacity:0.7 });
+  const northCap = new THREE.Mesh(new THREE.SphereGeometry(EARTH_3D*0.38, 24, 12, 0, Math.PI*2, 0, 0.52), capMat);
+  northCap.position.set(0, EARTH_3D*0.88, 0);
+  earthMesh.add(northCap);
+  const southCap = new THREE.Mesh(new THREE.SphereGeometry(EARTH_3D*0.32, 24, 12, 0, Math.PI*2, Math.PI-0.45, 0.45), capMat);
+  southCap.position.set(0, -EARTH_3D*0.88, 0);
+  earthMesh.add(southCap);
   scene3d.add(earthMesh);
 
   // 달 궤도 피벗 (지구 중심)
@@ -213,9 +228,14 @@ function init3D(canvasId) {
   const moonOrbit = makeEllipseLine(MOON_OR, MOON_OR*(1-MOON_ORBIT_E), 0, MOON_INCL, 0x445566);
   moonOrbitPivot.add(moonOrbit);
 
-  // 달
-  const moonGeo = new THREE.SphereGeometry(MOON_3D, 24, 24);
-  const moonMat = new THREE.MeshPhongMaterial({ color:0xb0b0b0, emissive:0x111111, shininess:5 });
+  // 달 — 밝은 회색/짙은 회색, 명암 대비
+  const moonGeo = new THREE.SphereGeometry(MOON_3D, 36, 36);
+  const moonMat = new THREE.MeshPhongMaterial({
+    color:     0xd0d0c8,   // 밝은 회색
+    emissive:  0x080808,   // 어두운 면 (매우 짙은 회색)
+    specular:  0x444444,   // 약한 반사
+    shininess: 8,          // 거친 암석 표면
+  });
   moonMesh = new THREE.Mesh(moonGeo, moonMat);
   moonMesh.castShadow = true; moonMesh.receiveShadow = true;
   scene3d.add(moonMesh);
@@ -244,7 +264,8 @@ function addStarfield3D() {
 }
 
 function addSunGlow3D() {
-  [[1.38,0xffdd44,0.22],[1.7,0xff8800,0.10],[2.2,0xff4400,0.05]].forEach(([r,c,o])=>{
+  // 태양 크기가 커졌으므로 글로우 레이어도 비례 유지 (SUN_3D 기준 배율)
+  [[1.32,0xffee55,0.24],[1.65,0xff8800,0.12],[2.1,0xff4400,0.055],[2.8,0xff2200,0.025]].forEach(([r,c,o])=>{
     const m = new THREE.Mesh(
       new THREE.SphereGeometry(SUN_3D*r,32,32),
       new THREE.MeshBasicMaterial({ color:c, transparent:true, opacity:o, side:THREE.BackSide, depthWrite:false })
@@ -300,9 +321,9 @@ function update3D(astro) {
 
   // 달 색상 (월식)
   const { solar, lunar } = astro.eclipse;
-  if (lunar===3)      { moonMesh.material.color.setHex(0xcc3300); moonMesh.material.emissive.setHex(0x220000); }
-  else if (lunar>0)   { moonMesh.material.color.setHex(0x886644); moonMesh.material.emissive.setHex(0x221100); }
-  else                { moonMesh.material.color.setHex(0xb0b0b0); moonMesh.material.emissive.setHex(0x111111); }
+  if (lunar===3)      { moonMesh.material.color.setHex(0xcc3300); moonMesh.material.emissive.setHex(0x220000); moonMesh.material.specular.setHex(0x441100); }
+  else if (lunar>0)   { moonMesh.material.color.setHex(0x997755); moonMesh.material.emissive.setHex(0x221100); moonMesh.material.specular.setHex(0x332200); }
+  else                { moonMesh.material.color.setHex(0xd0d0c8); moonMesh.material.emissive.setHex(0x080808); moonMesh.material.specular.setHex(0x444444); }
 
   // 그림자 콘
   updateShadowCones3D(new THREE.Vector3(ex,0,ez), new THREE.Vector3(mx,my,mz), astro.eclipse);
@@ -375,7 +396,7 @@ function setupMouseEvents3D(canvas) {
   window.addEventListener('mouseup', ()=>{ isDrag=false; });
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    camSpherical.r = Math.max(1.5, Math.min(18, camSpherical.r + e.deltaY*0.007));
+    camSpherical.r = Math.max(2.0, Math.min(22, camSpherical.r + e.deltaY*0.007));
     setCamPos();
   }, {passive:false});
 
@@ -398,7 +419,7 @@ function setupMouseEvents3D(canvas) {
       setCamPos();
     } else if(e.touches.length===2){
       const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
-      camSpherical.r=Math.max(1.5,Math.min(18,camSpherical.r-(d-lastPinch)*0.008));
+      camSpherical.r=Math.max(2.0,Math.min(22,camSpherical.r-(d-lastPinch)*0.008));
       lastPinch=d; setCamPos();
     }
   },{passive:false});
